@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="hi-Latn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Genz Mall</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#f4f2ff;color:#1c1440}
+header{background:linear-gradient(120deg,#4b1fd1,#d12a8a);color:#fff;border-radius:16px;padding:18px}h1{margin:0}
+input,button{display:block;width:100%;font:inherit;padding:12px;margin:8px 0;border-radius:99px;border:1px solid #cfc8ee}
+button{background:#4b1fd1;color:#fff;font-weight:600}
+#items{display:grid;grid-template-columns:1fr 1fr;gap:10px}.p{background:#fff;padding:16px;border-radius:14px}[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Genz Mall</h1><div>Aapki apni shopping app</div></header>
+<div id="login">
+<input id="email" type="email" placeholder="Email">
+<input id="pass" type="password" placeholder="Password (kam se kam 6 akshar)">
+<button id="in">Login</button><button id="up">Naya account banayein</button>
+</div>
+<div id="shop" hidden><button id="out">Logout</button><div id="items"></div></div>
+<p id="msg" role="status"></p>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey: "AIzaSyDEDYQnwbWM_HaccGqVduYXYo2VSLdVO8M",
+  authDomain: "gen-z-mall-f8eb0.firebaseapp.com",
+  projectId: "gen-z-mall-f8eb0",
+  appId: "1:550207401063:web:187e7670daf0d5015eb8c2"
+});
+const $ = id => document.getElementById(id);
+const auth = firebase.auth(), db = firebase.firestore();
+const fail = e => $('msg').textContent = 'Error: ' + e.message;
+$('in').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
+$('up').onclick = () => auth.createUserWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
+$('out').onclick = () => auth.signOut();
+auth.onAuthStateChanged(async user => {
+  $('login').hidden = !!user;
+  $('shop').hidden = !user;
+  $('msg').textContent = '';
+  $('items').textContent = '';
+  if (!user) return;
+  try {
+    const list = await db.collection('products').get();
+    $('items').textContent = '';
+    list.forEach(doc => {
+      const p = doc.data(), d = document.createElement('div');
+      d.className = 'p';
+      d.textContent = p.name + ' : ₹' + p.price;
+      $('items').appendChild(d);
+    });
+    if (list.empty) $('msg').textContent = 'Abhi koi product nahi hai.';
+  } catch (e) { fail(e); }
+});
+</script></body></html>
