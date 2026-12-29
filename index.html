@@ -5,9 +5,10 @@
 <style>
 *{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#f4f2ff;color:#1c1440}
 header{background:linear-gradient(120deg,#4b1fd1,#d12a8a);color:#fff;border-radius:16px;padding:18px}h1{margin:0}
-input,button{display:block;width:100%;font:inherit;padding:12px;margin:8px 0;border-radius:99px;border:1px solid #cfc8ee}
+input,textarea,button{display:block;width:100%;font:inherit;padding:12px;margin:8px 0;border-radius:20px;border:1px solid #cfc8ee}
 button{background:#4b1fd1;color:#fff;font-weight:600}
 #items{display:grid;grid-template-columns:1fr 1fr;gap:10px}.p{background:#fff;padding:16px;border-radius:14px}[hidden]{display:none!important}
+.p img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;margin-bottom:8px}
 </style></head><body>
 <header><h1>Genz Mall</h1><div>Aapki apni shopping app</div></header>
 <div id="login">
@@ -15,7 +16,29 @@ button{background:#4b1fd1;color:#fff;font-weight:600}
 <input id="pass" type="password" placeholder="Password (kam se kam 6 akshar)">
 <button id="in">Login</button><button id="up">Naya account banayein</button>
 </div>
-<div id="shop" hidden><button id="out">Logout</button><div id="items"></div></div>
+<div id="shop" hidden><button id="out">Logout</button><button id="open" hidden>Apni Shop register karein</button>
+<div id="reg" hidden><h3>Shop registration</h3>
+<input id="sname" placeholder="Shop ka naam" autocomplete="off">
+<input id="saddr" placeholder="Shop ka address" autocomplete="off">
+<input id="spin" placeholder="Pin code (6 ank)" autocomplete="off">
+<input id="smob" placeholder="Mobile number (10 ank)" autocomplete="off">
+<input id="sgst" placeholder="GSTIN (15 akshar)" autocomplete="off">
+<input id="saad" placeholder="Aadhaar ke sirf AAKHRI 4 ank" autocomplete="off">
+<input id="span" placeholder="PAN number" autocomplete="off">
+<input id="sacc" placeholder="Bank account number" autocomplete="off">
+<input id="sifsc" placeholder="IFSC code" autocomplete="off">
+<label><input id="sok" type="checkbox" style="display:inline;width:auto"> Main ye jaankari verification ke liye Genz Mall ko dene ki sahmati deta/deti hoon</label>
+<button id="sreg">Shop register karein</button></div>
+<p id="wait" hidden>Shop register ho gayi. Approval baaki hai.</p>
+<div id="seller" hidden><h3>Naya product jodein</h3>
+<label>Product ki photo<input id="pimg" type="file" accept="image/*"></label>
+<input id="pname" placeholder="Product ka naam">
+<input id="psize" placeholder="Size (jaise S, M, L, XL)">
+<textarea id="pdet" rows="3" placeholder="Details"></textarea>
+<input id="pprice" type="number" min="1" placeholder="Price (₹)">
+<input id="pstock" type="number" min="0" step="1" placeholder="Total stock">
+<button id="add">Product jodein</button></div>
+<div id="items"></div></div>
 <p id="msg" role="status"></p>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -33,22 +56,134 @@ const fail = e => $('msg').textContent = 'Error: ' + e.message;
 $('in').onclick = () => auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
 $('up').onclick = () => auth.createUserWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
 $('out').onclick = () => auth.signOut();
+let seller = false;
+async function load(user) {
+  const list = await db.collection('products').get();
+  $('items').textContent = '';
+  list.forEach(doc => {
+    const p = {};
+    for (const [k, v] of Object.entries(doc.data())) p[k.trim().toLowerCase()] = v;
+    const d = document.createElement('div');
+    d.className = 'p';
+    const add = (tag, text) => {
+      const e = document.createElement(tag);
+      e.textContent = text;
+      d.appendChild(e);
+      return e;
+    };
+    const file = String(p.image || '').trim();
+    if (file) { const img = add('img', ''); img.src = file; img.alt = String(p.name || ''); }
+    add('div', String(p.name || '').trim() + ' : ₹' + p.price);
+    if (p.size) add('div', 'Size: ' + p.size);
+    if (p.details) add('div', p.details);
+    if (p.stock !== undefined) add('div', Number(p.stock) > 0 ? 'Stock: ' + p.stock : 'Stock khatam');
+    if (seller && p.sellerid === user.uid) add('button', 'Hatayein').onclick = async () => {
+      if (!confirm('Ye product hatana hai?')) return;
+      try { await doc.ref.delete(); await load(user); } catch (e) { fail(e); }
+    };
+    $('items').appendChild(d);
+  });
+  if (list.empty) $('msg').textContent = 'Abhi koi product nahi hai.';
+}
+// Photo ko chhota karke text bana dete hain, taaki Firestore mein free save ho
+async function shrink(file) {
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 700 / Math.max(img.width, img.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.7);
+}
+$('add').onclick = async () => {
+  const file = $('pimg').files[0];
+  const name = $('pname').value.trim();
+  const price = Number($('pprice').value);
+  const stock = Number($('pstock').value);
+  if (!file || !name || !(price > 0) || $('pstock').value === '' || !Number.isInteger(stock) || stock < 0) {
+    $('msg').textContent = 'Photo, naam, price aur stock sahi se bharein.';
+    return;
+  }
+  $('add').disabled = true;
+  $('msg').textContent = 'Save ho raha hai...';
+  try {
+    await db.collection('products').add({
+      name, price, stock,
+      size: $('psize').value.trim(),
+      details: $('pdet').value.trim(),
+      image: await shrink(file),
+      sellerId: auth.currentUser.uid
+    });
+    for (const id of ['pimg', 'pname', 'psize', 'pdet', 'pprice', 'pstock']) $(id).value = '';
+    await load(auth.currentUser);
+    $('msg').textContent = 'Product jud gaya!';
+  } catch (e) { fail(e); }
+  $('add').disabled = false;
+};
+const shopId = u => 'GZM-' + u.uid.slice(0, 8).toUpperCase();
+const rules = {
+  sname: /^.{2,}$/, saddr: /^.{10,}$/, spin: /^[1-9]\d{5}$/, smob: /^[6-9]\d{9}$/,
+  sgst: /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/, saad: /^\d{4}$/,
+  span: /^[A-Z]{5}\d{4}[A-Z]$/, sacc: /^\d{9,18}$/, sifsc: /^[A-Z]{4}0[A-Z0-9]{6}$/
+};
+$('open').onclick = async () => {
+  try {
+    const u = auth.currentUser;
+    await u.reload();
+    if (!u.emailVerified) {
+      await u.sendEmailVerification();
+      $('msg').textContent = 'Aapke email par link bheja hai (Spam bhi dekhein). Link dabakar yahan dobara "Register" dabayein.';
+      return;
+    }
+    await u.getIdToken(true);
+    $('msg').textContent = '';
+    $('reg').hidden = false;
+    $('open').hidden = true;
+  } catch (e) { fail(e); }
+};
+$('sreg').onclick = async () => {
+  const data = {};
+  for (const [id, re] of Object.entries(rules)) {
+    let v = $(id).value.trim();
+    if (['sgst', 'span', 'sifsc'].includes(id)) v = v.toUpperCase();
+    if (!re.test(v)) { $('msg').textContent = 'Sahi bharein: ' + $(id).placeholder; return; }
+    data[id] = v;
+  }
+  if (!$('sok').checked) { $('msg').textContent = 'Sahmati wale box par tick karein.'; return; }
+  try {
+    await db.collection('shops').doc(auth.currentUser.uid).set({
+      shopName: data.sname, address: data.saddr, pinCode: data.spin, mobile: data.smob,
+      gstin: data.sgst, aadhaarLast4: data.saad, pan: data.span,
+      bankAccount: data.sacc, ifsc: data.sifsc, consent: true,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    for (const id of Object.keys(rules)) $(id).value = '';
+    $('reg').hidden = true;
+    $('wait').hidden = false;
+    $('msg').textContent = 'Aapki Shop ID: ' + shopId(auth.currentUser);
+  } catch (e) { fail(e); }
+};
 auth.onAuthStateChanged(async user => {
+  for (const id of ['open', 'reg', 'wait']) $(id).hidden = true;
+  seller = false;
   $('login').hidden = !!user;
   $('shop').hidden = !user;
+  $('seller').hidden = true;
   $('msg').textContent = '';
   $('items').textContent = '';
   if (!user) return;
   try {
-    const list = await db.collection('products').get();
-    $('items').textContent = '';
-    list.forEach(doc => {
-      const p = doc.data(), d = document.createElement('div');
-      d.className = 'p';
-      d.textContent = p.name + ' : ₹' + p.price;
-      $('items').appendChild(d);
-    });
-    if (list.empty) $('msg').textContent = 'Abhi koi product nahi hai.';
+    try { seller = (await db.collection('sellers').doc(user.uid).get()).exists; } catch (e) {}
+    $('seller').hidden = !seller;
+    if (!seller) {
+      try {
+        const registered = (await db.collection('shops').doc(user.uid).get()).exists;
+        $('wait').hidden = !registered;
+        $('open').hidden = registered;
+      } catch (e) { fail(e); }
+    }
+    await load(user);
+    if (seller || !$('wait').hidden) $('msg').textContent = 'Aapki Shop ID: ' + shopId(user);
   } catch (e) { fail(e); }
 });
 </script></body></html>
